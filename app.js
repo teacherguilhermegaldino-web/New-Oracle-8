@@ -170,6 +170,8 @@ function saveRevealedDate(dateKey) {
 /* Cross-platform Text-to-Speech (Desktop, iOS Safari, Android Chrome) */
 let activeSpeechMode = null;
 let speechWatchdog = null;
+let speechPauseTimer = null;
+let speechRunId = 0;
 let currentUtterance = null; // Keep reference alive so mobile browsers do not GC mid-speech
 
 function setAudioStatus(message = "") {
@@ -205,15 +207,19 @@ if ("speechSynthesis" in window) {
   }
 }
 
-function clearWatchdog() {
+function clearTimers() {
   if (speechWatchdog) {
     window.clearInterval(speechWatchdog);
     speechWatchdog = null;
   }
+  if (speechPauseTimer) {
+    window.clearTimeout(speechPauseTimer);
+    speechPauseTimer = null;
+  }
 }
 
 function resetSpeechUI() {
-  clearWatchdog();
+  clearTimers();
   activeSpeechMode = null;
   currentUtterance = null;
   speakAllBtn.classList.remove("is-speaking");
@@ -222,6 +228,7 @@ function resetSpeechUI() {
 }
 
 function stopSpeech() {
+  speechRunId += 1;
   if ("speechSynthesis" in window) {
     try {
       window.speechSynthesis.cancel();
@@ -241,7 +248,7 @@ function setSpeakingUI(mode) {
   });
 }
 
-function speakTextDirectly(text, mode, rate = 0.94) {
+function speakPartsWithPause(parts, mode, pauseMs = 2000) {
   if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
     setAudioStatus("Voice playback is not supported in this browser.");
     return;
@@ -255,63 +262,96 @@ function speakTextDirectly(text, mode, rate = 0.94) {
   }
 
   setAudioStatus("");
+  speechRunId += 1;
+  const currentRun = speechRunId;
 
   // Only call cancel() if something is currently speaking/pending (prevents iOS Safari silent drop)
   if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
     window.speechSynthesis.cancel();
   }
-  clearWatchdog();
-
-  const utterance = new SpeechSynthesisUtterance(text);
-  currentUtterance = utterance;
-  utterance.lang = "en-US";
-  utterance.rate = rate;
-  utterance.pitch = 1.0;
-  utterance.volume = 1.0;
-
-  const voice = pickBestEnglishVoice();
-  if (voice) {
-    utterance.voice = voice;
-  }
-
-  let finished = false;
-  const finish = (errorMsg = "") => {
-    if (finished) return;
-    finished = true;
-    resetSpeechUI();
-    if (errorMsg) {
-      setAudioStatus(errorMsg);
-    }
-  };
-
-  utterance.onend = () => finish();
-  utterance.onerror = (event) => {
-    // Ignore intentional interruption when switching buttons
-    if (event && (event.error === "interrupted" || event.error === "canceled")) {
-      finish();
-      return;
-    }
-    finish("Could not play audio. Check if your phone silent switch or media volume is muted.");
-  };
-
+  clearTimers();
   setSpeakingUI(mode);
 
-  // Android Chrome & iOS Safari workaround: resume if paused & clear stuck UI if onend never fires
-  if (window.speechSynthesis.paused) {
-    window.speechSynthesis.resume();
+  const voice = pickBestEnglishVoice();
+  let partIndex = 0;
+
+  function playNextPart() {
+    if (currentRun !== speechRunId) return;
+    if (partIndex >= parts.length) {
+      resetSpeechUI();
+      return;
+    }
+
+    const part = parts[partIndex];
+    const isLastPart = partIndex === parts.length - 1;
+    partIndex += 1;
+
+    const utterance = new SpeechSynthesisUtterance(part.text);
+    currentUtterance = utterance;
+    utterance.lang = "en-US";
+    utterance.rate = part.rate ?? 0.93;
+    utterance.pitch = 1.0;
+    utterance.volume = 1.0;
+
+    if (voice) {
+      utterance.voice = voice;
+    }
+
+    let partDone = false;
+    const handlePartComplete = (errorMsg = "") => {
+      if (partDone || currentRun !== speechRunId) return;
+      partDone = true;
+      clearTimers();
+
+      if (errorMsg) {
+        resetSpeechUI();
+        setAudioStatus(errorMsg);
+        return;
+      }
+
+      if (isLastPart) {
+        resetSpeechUI();
+      } else {
+        // Pause ~2 seconds between each section (Word -> 2s -> Definition -> 2s -> Example)
+        speechPauseTimer = window.setTimeout(() => {
+          if (currentRun === speechRunId) {
+            playNextPart();
+          }
+        }, pauseMs);
+      }
+    };
+
+    utterance.onend = () => handlePartComplete();
+    utterance.onerror = (event) => {
+      if (event && (event.error === "interrupted" || event.error === "canceled")) {
+        return;
+      }
+      handlePartComplete("Could not play audio. Check if your phone silent switch or media volume is muted.");
+    };
+
+    if (window.speechSynthesis.paused) {
+      window.speechSynthesis.resume();
+    }
+
+    window.speechSynthesis.speak(utterance);
+
+    const startedAt = Date.now();
+    const maxDurationMs = Math.max(4500, part.text.length * 110);
+    speechWatchdog = window.setInterval(() => {
+      if (currentRun !== speechRunId) {
+        clearTimers();
+        return;
+      }
+      if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending && Date.now() - startedAt > 600) {
+        handlePartComplete();
+      } else if (Date.now() - startedAt > maxDurationMs) {
+        stopSpeech();
+      }
+    }, 300);
   }
 
-  window.speechSynthesis.speak(utterance);
-
-  const startedAt = Date.now();
-  const maxDurationMs = Math.max(4500, text.length * 110);
-  speechWatchdog = window.setInterval(() => {
-    if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending && Date.now() - startedAt > 600) {
-      finish();
-    } else if (Date.now() - startedAt > maxDurationMs) {
-      stopSpeech();
-    }
-  }, 400);
+  // Trigger the first part synchronously inside the user's tap gesture (required by iOS Safari)
+  playNextPart();
 }
 
 function handleSpeakRequest(mode) {
@@ -319,15 +359,21 @@ function handleSpeakRequest(mode) {
   if (!entry) return;
 
   if (mode === "word") {
-    speakTextDirectly(entry.word, "word", 0.88);
+    speakPartsWithPause([{ text: entry.word, rate: 0.88 }], "word", 2000);
   } else if (mode === "definition") {
-    speakTextDirectly(entry.definition, "definition", 0.94);
+    speakPartsWithPause([{ text: entry.definition, rate: 0.94 }], "definition", 2000);
   } else if (mode === "example") {
-    speakTextDirectly(entry.example, "example", 0.94);
+    speakPartsWithPause([{ text: entry.example, rate: 0.94 }], "example", 2000);
   } else {
-    // Single combined utterance triggered synchronously inside the user's tap gesture (required by iOS Safari)
-    const fullText = `${entry.word}. ${entry.pos}. ${entry.definition} Example: ${entry.example}`;
-    speakTextDirectly(fullText, "all", 0.92);
+    speakPartsWithPause(
+      [
+        { text: entry.word, rate: 0.88 },
+        { text: `${entry.pos}. ${entry.definition}`, rate: 0.94 },
+        { text: `Example: ${entry.example}`, rate: 0.94 }
+      ],
+      "all",
+      2000
+    );
   }
 }
 
