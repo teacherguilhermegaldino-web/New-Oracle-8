@@ -120,6 +120,7 @@ const speakAllBtn = document.getElementById("speakAllBtn");
 const speakAllLabel = document.getElementById("speakAllLabel");
 const audioBar = document.getElementById("audioBar");
 const audioChips = document.querySelectorAll(".audio-chip");
+const audioStatus = document.getElementById("audioStatus");
 
 function getLocalDateKey(date = new Date()) {
   const y = date.getFullYear();
@@ -166,18 +167,29 @@ function saveRevealedDate(dateKey) {
   }
 }
 
-/* Text-to-Speech Voice Engine (English) */
-let preferredEnglishVoice = null;
+/* Cross-platform Text-to-Speech (Desktop, iOS Safari, Android Chrome) */
 let activeSpeechMode = null;
-let speechRunId = 0;
+let speechWatchdog = null;
+let currentUtterance = null; // Keep reference alive so mobile browsers do not GC mid-speech
+
+function setAudioStatus(message = "") {
+  if (!message) {
+    audioStatus.hidden = true;
+    audioStatus.textContent = "";
+    return;
+  }
+  audioStatus.textContent = message;
+  audioStatus.hidden = false;
+}
 
 function pickBestEnglishVoice() {
   if (!("speechSynthesis" in window)) return null;
   const voices = window.speechSynthesis.getVoices();
-  if (!voices.length) return null;
+  if (!voices || !voices.length) return null;
 
   return (
-    voices.find((v) => v.lang === "en-US" && /natural|neural|google|samantha|aria|jenny/i.test(v.name)) ||
+    voices.find((v) => v.lang === "en-US" && /samantha|ava|allison|google us english|natural|neural|aria|jenny/i.test(v.name)) ||
+    voices.find((v) => v.lang === "en-US" && v.localService) ||
     voices.find((v) => v.lang === "en-US") ||
     voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("en-")) ||
     null
@@ -185,23 +197,37 @@ function pickBestEnglishVoice() {
 }
 
 if ("speechSynthesis" in window) {
-  preferredEnglishVoice = pickBestEnglishVoice();
-  window.speechSynthesis.onvoiceschanged = () => {
-    preferredEnglishVoice = pickBestEnglishVoice();
-  };
+  window.speechSynthesis.getVoices();
+  if ("onvoiceschanged" in window.speechSynthesis) {
+    window.speechSynthesis.onvoiceschanged = () => {
+      window.speechSynthesis.getVoices();
+    };
+  }
+}
+
+function clearWatchdog() {
+  if (speechWatchdog) {
+    window.clearInterval(speechWatchdog);
+    speechWatchdog = null;
+  }
 }
 
 function resetSpeechUI() {
+  clearWatchdog();
   activeSpeechMode = null;
+  currentUtterance = null;
   speakAllBtn.classList.remove("is-speaking");
   speakAllLabel.textContent = "Listen";
   audioChips.forEach((chip) => chip.classList.remove("is-speaking"));
 }
 
 function stopSpeech() {
-  speechRunId += 1;
   if ("speechSynthesis" in window) {
-    window.speechSynthesis.cancel();
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // Ignore browser quirks on cancel
+    }
   }
   resetSpeechUI();
 }
@@ -215,53 +241,77 @@ function setSpeakingUI(mode) {
   });
 }
 
-function speakSequence(segments, mode) {
-  if (!("speechSynthesis" in window)) {
-    stageHint.textContent = "Your browser does not support built-in voice playback.";
+function speakTextDirectly(text, mode, rate = 0.94) {
+  if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+    setAudioStatus("Voice playback is not supported in this browser.");
     return;
   }
 
+  // Toggle off if tapping the active button again
   if (activeSpeechMode === mode) {
     stopSpeech();
+    setAudioStatus("");
     return;
   }
 
-  stopSpeech();
-  const currentRun = ++speechRunId;
-  setSpeakingUI(mode);
+  setAudioStatus("");
 
-  const voice = preferredEnglishVoice || pickBestEnglishVoice();
-  let index = 0;
+  // Only call cancel() if something is currently speaking/pending (prevents iOS Safari silent drop)
+  if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+    window.speechSynthesis.cancel();
+  }
+  clearWatchdog();
 
-  function speakNext() {
-    if (currentRun !== speechRunId) return;
-    if (index >= segments.length) {
-      resetSpeechUI();
-      return;
-    }
+  const utterance = new SpeechSynthesisUtterance(text);
+  currentUtterance = utterance;
+  utterance.lang = "en-US";
+  utterance.rate = rate;
+  utterance.pitch = 1.0;
+  utterance.volume = 1.0;
 
-    const segment = segments[index++];
-    const utterance = new SpeechSynthesisUtterance(segment.text);
-    utterance.lang = "en-US";
-    utterance.rate = segment.rate ?? 0.94;
-    utterance.pitch = 1.0;
-    if (voice) utterance.voice = voice;
-
-    utterance.onend = () => {
-      if (currentRun !== speechRunId) return;
-      window.setTimeout(speakNext, segment.pauseAfter ?? 280);
-    };
-
-    utterance.onerror = () => {
-      if (currentRun === speechRunId) {
-        resetSpeechUI();
-      }
-    };
-
-    window.speechSynthesis.speak(utterance);
+  const voice = pickBestEnglishVoice();
+  if (voice) {
+    utterance.voice = voice;
   }
 
-  speakNext();
+  let finished = false;
+  const finish = (errorMsg = "") => {
+    if (finished) return;
+    finished = true;
+    resetSpeechUI();
+    if (errorMsg) {
+      setAudioStatus(errorMsg);
+    }
+  };
+
+  utterance.onend = () => finish();
+  utterance.onerror = (event) => {
+    // Ignore intentional interruption when switching buttons
+    if (event && (event.error === "interrupted" || event.error === "canceled")) {
+      finish();
+      return;
+    }
+    finish("Could not play audio. Check if your phone silent switch or media volume is muted.");
+  };
+
+  setSpeakingUI(mode);
+
+  // Android Chrome & iOS Safari workaround: resume if paused & clear stuck UI if onend never fires
+  if (window.speechSynthesis.paused) {
+    window.speechSynthesis.resume();
+  }
+
+  window.speechSynthesis.speak(utterance);
+
+  const startedAt = Date.now();
+  const maxDurationMs = Math.max(4500, text.length * 110);
+  speechWatchdog = window.setInterval(() => {
+    if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending && Date.now() - startedAt > 600) {
+      finish();
+    } else if (Date.now() - startedAt > maxDurationMs) {
+      stopSpeech();
+    }
+  }, 400);
 }
 
 function handleSpeakRequest(mode) {
@@ -269,20 +319,15 @@ function handleSpeakRequest(mode) {
   if (!entry) return;
 
   if (mode === "word") {
-    speakSequence([{ text: entry.word, rate: 0.88, pauseAfter: 0 }], "word");
+    speakTextDirectly(entry.word, "word", 0.88);
   } else if (mode === "definition") {
-    speakSequence([{ text: entry.definition, rate: 0.95, pauseAfter: 0 }], "definition");
+    speakTextDirectly(entry.definition, "definition", 0.94);
   } else if (mode === "example") {
-    speakSequence([{ text: entry.example, rate: 0.94, pauseAfter: 0 }], "example");
+    speakTextDirectly(entry.example, "example", 0.94);
   } else {
-    speakSequence(
-      [
-        { text: entry.word, rate: 0.88, pauseAfter: 420 },
-        { text: `${entry.pos}. ${entry.definition}`, rate: 0.95, pauseAfter: 450 },
-        { text: `Example: ${entry.example}`, rate: 0.94, pauseAfter: 0 }
-      ],
-      "all"
-    );
+    // Single combined utterance triggered synchronously inside the user's tap gesture (required by iOS Safari)
+    const fullText = `${entry.word}. ${entry.pos}. ${entry.definition} Example: ${entry.example}`;
+    speakTextDirectly(fullText, "all", 0.92);
   }
 }
 
@@ -291,6 +336,7 @@ let activeDateKey = getLocalDateKey();
 
 function renderLockedState() {
   stopSpeech();
+  setAudioStatus("");
   ballWindow.classList.remove("ball-window--active");
   windowContent.className = "window-prompt";
   windowContent.textContent = "Shake / Tap";
@@ -327,7 +373,7 @@ function renderRevealedState(entry, animate = false) {
   exampleText.hidden = !entry.example;
   exampleText.textContent = entry.example ? `“${entry.example}”` : "";
 
-  const supportsSpeech = "speechSynthesis" in window;
+  const supportsSpeech = "speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined";
   speakAllBtn.hidden = !supportsSpeech;
   audioBar.hidden = !supportsSpeech;
 
@@ -426,6 +472,12 @@ audioChips.forEach((chip) => {
   chip.addEventListener("click", () => {
     handleSpeakRequest(chip.dataset.speak);
   });
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    stopSpeech();
+  }
 });
 
 window.addEventListener("beforeunload", stopSpeech);

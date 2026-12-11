@@ -1,12 +1,12 @@
 # Oracle 8
 
-A dark Magic 8-Ball inspired daily English word web app that reveals **one word and its definition per calendar day**, with on-demand English voice pronunciation for the word, definition, and example sentence.
+A dark Magic 8-Ball inspired daily English word web app that reveals **one word and its definition per calendar day**, with cross-platform English voice pronunciation (Desktop, iOS Safari, and Android Chrome).
 
 ## Repository Structure
 
 - `index.html` — Page structure, audio controls, and typography links
-- `styles.css` — Dark atmosphere theme tokens, sphere gradients, audio controls, and shake/reveal animations
-- `app.js` — Date-seeded daily word selection, daily reveal lock (`localStorage`), Web Speech API (`en-US`) audio playback, and midnight countdown timer
+- `styles.css` — Dark atmosphere theme tokens, sphere gradients, mobile touch optimizations, and shake/reveal animations
+- `app.js` — Date-seeded daily word selection, daily reveal lock (`localStorage`), iOS/Android/Desktop Web Speech API (`en-US`) playback, and midnight countdown timer
 
 ## Publish on GitHub Pages
 

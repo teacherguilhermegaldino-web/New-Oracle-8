@@ -116,6 +116,8 @@ body {
   padding: 0;
   cursor: pointer;
   border-radius: 9999px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   background:
     radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 26%, transparent 52%),
     radial-gradient(circle at 68% 76%, #030407 0%, var(--ball-core) 58%, var(--ball-rim) 100%);
@@ -344,8 +346,10 @@ body {
   background: rgba(29, 78, 216, 0.28);
   border: 1px solid rgba(96, 165, 250, 0.36);
   border-radius: 999px;
-  padding: 4px 11px;
+  padding: 5px 12px;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
 }
 
@@ -380,7 +384,8 @@ body {
 }
 
 .audio-bar[hidden],
-.audio-btn[hidden] {
+.audio-btn[hidden],
+.audio-status[hidden] {
   display: none;
 }
 
@@ -404,8 +409,10 @@ body {
   background: rgba(15, 23, 42, 0.85);
   border: 1px solid var(--border-subtle);
   border-radius: 999px;
-  padding: 4px 10px;
+  padding: 5px 11px;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
 }
 
@@ -418,6 +425,12 @@ body {
   background: rgba(29, 78, 216, 0.35);
   border-color: rgba(96, 165, 250, 0.65);
   color: #eff6ff;
+}
+
+.audio-status {
+  margin: 10px 0 0;
+  font-size: 0.75rem;
+  color: #93c5fd;
 }
 
 .definition {
