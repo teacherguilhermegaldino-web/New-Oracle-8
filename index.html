@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Oracle 8 — One English Word & Definition Per Day</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div class="brand">
+        <h1 class="brand-title">Oracle 8</h1>
+        <span class="brand-tag">Daily English Word</span>
+      </div>
+      <div class="date-pill" id="todayPill"></div>
+    </header>
+
+    <section class="stage" aria-label="Magic 8-Ball daily word orb">
+      <button
+        type="button"
+        id="eightBall"
+        class="eight-ball"
+        aria-label="Shake or tap the Magic 8-Ball to reveal today's word"
+      >
+        <div id="ballWindow" class="ball-window">
+          <span id="windowContent" class="window-prompt">Shake / Tap</span>
+          <span id="windowSub" class="window-sub">1 word / day</span>
+        </div>
+      </button>
+      <p id="stageHint" class="stage-hint">
+        Tap the orb or shake your device to reveal today’s locked word.
+      </p>
+    </section>
+
+    <section id="definitionCard" class="card card--locked" aria-live="polite">
+      <div class="card-header">
+        <div class="meta-group">
+          <span id="posBadge" class="pos-badge">daily entry</span>
+          <span id="phoneticText" class="phonetic"></span>
+        </div>
+        <div class="header-actions">
+          <button
+            type="button"
+            id="speakAllBtn"
+            class="audio-btn audio-btn--primary"
+            hidden
+            aria-label="Listen to word, definition, and example sentence"
+            title="Listen to word, definition, and example"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+            <span id="speakAllLabel">Listen</span>
+          </button>
+          <span id="lockStatus" class="lock-label">Unrevealed</span>
+        </div>
+      </div>
+
+      <p id="definitionText" class="definition">
+        Shake or tap the Magic 8-Ball above to unlock today’s word and definition. Once revealed, it stays locked until tomorrow.
+      </p>
+      <p id="exampleText" class="example" hidden></p>
+
+      <div id="audioBar" class="audio-bar" hidden>
+        <span class="audio-bar-label">Pronunciation:</span>
+        <div class="audio-chips">
+          <button type="button" class="audio-chip" data-speak="word">Word</button>
+          <button type="button" class="audio-chip" data-speak="definition">Definition</button>
+          <button type="button" class="audio-chip" data-speak="example">Example</button>
+        </div>
+      </div>
+
+      <div class="card-footer">
+        <span>Next word in</span>
+        <span id="nextWordCountdown" class="countdown">--:--:--</span>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
